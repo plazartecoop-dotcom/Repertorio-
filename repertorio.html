@@ -308,6 +308,56 @@
     cursor: pointer;
   }
 
+  /* ── SETLIST EN ARMADO: botones grandes para celular ── */
+  .sl-btn {
+    flex: 1;
+    min-width: 48px;
+    min-height: 48px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 10px;
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sl-btn:active { background: var(--border); }
+  .sl-btn:disabled { opacity: 0.25; cursor: default; }
+  .sl-btn.danger { color: var(--red); border-color: rgba(224,85,85,0.5); }
+  .sl-btn.gold { color: var(--gold); border-color: var(--gold-dim); }
+  .sl-insert {
+    width: 100%;
+    min-height: 42px;
+    background: none;
+    border: 1px dashed var(--border);
+    color: var(--text-dim);
+    border-radius: 10px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sl-insert:active { border-color: var(--gold); color: var(--gold); }
+  .sl-modebar {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    background: rgba(201,168,76,0.12);
+    border: 1px solid var(--gold-dim);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 0.85rem;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
   /* ── SONG DETAIL ── */
   .detail-section {
     background: var(--bg);
@@ -775,17 +825,18 @@
     </div>
     <div class="form-group">
       <label>Elegir canciones <span id="slCount" style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--gold)"></span></label>
-      <input type="text" id="slSearch" placeholder="Filtrar canciones…" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:8px;font-family:'Inter',sans-serif;font-size:0.85rem;outline:none;margin-bottom:8px">
-      <div id="slCatalog" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>
+      <div id="slModeBar" class="sl-modebar"></div>
+      <input type="text" id="slSearch" placeholder="Filtrar canciones…" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:8px;font-family:'Inter',sans-serif;font-size:0.9rem;outline:none;margin-bottom:8px">
+      <div id="slCatalog" style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:var(--bg)"></div>
     </div>
     <div class="form-group" id="slSelectedGroup" style="display:none">
       <label>En el setlist</label>
       <div id="slSelectedSongs" style="display:flex;flex-direction:column;gap:6px"></div>
     </div>
     <div class="modal-actions">
-      <button class="btn-secondary" id="cancelSetlistBtn">Cancelar</button>
-      <button class="btn-secondary" id="shareSetlistModalBtn" style="display:none">📤 Compartir</button>
-      <button class="btn-primary" id="saveSetlistBtn">✓ Guardar</button>
+      <button class="btn-secondary" id="cancelSetlistBtn" style="min-height:44px">Cerrar</button>
+      <button class="btn-secondary" id="shareSetlistModalBtn" style="display:none;min-height:44px">📤 Compartir</button>
+      <button class="btn-primary" id="saveSetlistBtn" style="min-height:44px">✓ Guardar</button>
     </div>
   </div>
 </div>
@@ -1453,6 +1504,43 @@ $('saveUso').addEventListener('click', () => {
 let currentSlId = null;
 let slSelectedIds = [];
 let slSongNotes = {}; // id -> nota
+let slReplaceIdx = null; // posición que se está reemplazando
+let slInsertAt = null;   // posición donde se va a insertar
+
+// Guarda el borrador (solo para setlists nuevos, no para los que se editan)
+function slPersist() {
+  if (!currentSlId) saveDraft();
+}
+
+function renderSlMode() {
+  const bar = $('slModeBar');
+  if (!bar) return;
+  if (slReplaceIdx !== null && slSelectedIds[slReplaceIdx]) {
+    const s = songs.find(x => x.id === slSelectedIds[slReplaceIdx]);
+    bar.style.display = 'flex';
+    bar.innerHTML = `<span style="flex:1">↻ Tocá la canción que reemplaza a <strong>${s ? s.title : ''}</strong> (posición ${slReplaceIdx + 1})</span>
+      <button class="sl-btn" style="flex:none;padding:0 14px;font-size:0.85rem" onclick="slCancelMode()">Cancelar</button>`;
+  } else if (slInsertAt !== null) {
+    bar.style.display = 'flex';
+    bar.innerHTML = `<span style="flex:1">＋ Tocá la canción que querés insertar en la posición ${slInsertAt + 1}</span>
+      <button class="sl-btn" style="flex:none;padding:0 14px;font-size:0.85rem" onclick="slCancelMode()">Cancelar</button>`;
+  } else {
+    bar.style.display = 'none';
+    bar.innerHTML = '';
+  }
+}
+
+window.slCancelMode = () => {
+  slReplaceIdx = null;
+  slInsertAt = null;
+  renderSlMode();
+  renderSlSelected();
+};
+
+function slScrollToCatalog() {
+  const bar = $('slModeBar');
+  if (bar && bar.scrollIntoView) bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 function renderSlCatalog() {
   const q = ($('slSearch').value || '').toLowerCase();
@@ -1465,9 +1553,9 @@ function renderSlCatalog() {
   }
   catalog.innerHTML = filtered.map(s => {
     const selected = slSelectedIds.includes(s.id);
-    return `<div onclick="slToggleSong('${s.id}')" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);background:${selected ? 'rgba(201,168,76,0.08)' : 'transparent'}">
-      <span style="width:22px;height:22px;border-radius:50%;border:2px solid ${selected ? 'var(--gold)' : 'var(--border)'};background:${selected ? 'var(--gold)' : 'transparent'};display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:0.75rem;color:#0F0F1A;font-weight:700">${selected ? '✓' : ''}</span>
-      <span style="flex:1;font-size:0.88rem">${s.title}</span>
+    return `<div onclick="slToggleSong('${s.id}')" style="display:flex;align-items:center;gap:10px;padding:13px 14px;min-height:50px;cursor:pointer;border-bottom:1px solid var(--border);background:${selected ? 'rgba(201,168,76,0.08)' : 'transparent'}">
+      <span style="width:24px;height:24px;border-radius:50%;border:2px solid ${selected ? 'var(--gold)' : 'var(--border)'};background:${selected ? 'var(--gold)' : 'transparent'};display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:0.8rem;color:#0F0F1A;font-weight:700">${selected ? '✓' : ''}</span>
+      <span style="flex:1;font-size:0.9rem">${s.title}</span>
       <span style="font-family:'JetBrains Mono',monospace;font-size:0.78rem;color:var(--gold)">${s.tone || ''}</span>
       <span class="badge badge-${s.category}" style="font-size:0.65rem">${s.category === 'adoracion' ? 'Ador.' : 'Alab.'}</span>
     </div>`;
@@ -1480,23 +1568,34 @@ function renderSlSelected() {
   if (!group || !container) return;
   if (!slSelectedIds.length) { group.style.display = 'none'; $('slCount').textContent = ''; return; }
   group.style.display = 'block';
+  const last = slSelectedIds.length - 1;
   container.innerHTML = slSelectedIds.map((id, i) => {
     const s = songs.find(x => x.id === id);
     if (!s) return '';
     const nota = slSongNotes[id] || '';
-    return `<div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:4px">
+    const replacing = slReplaceIdx === i;
+    const insertBtn = i >= 1
+      ? `<button class="sl-insert" onclick="slStartInsert(${i})">＋ insertar canción acá (posición ${i + 1})</button>`
+      : '';
+    return `${insertBtn}<div style="background:var(--bg);border:1px solid ${replacing ? 'var(--gold)' : 'var(--border)'};border-radius:10px;padding:10px 12px">
       <div style="display:flex;align-items:center;gap:8px">
-        <span style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;color:var(--text-dim)">${i+1}</span>
-        <span style="flex:1;font-size:0.88rem">${s.title}</span>
-        <span style="font-family:'JetBrains Mono',monospace;font-size:0.78rem;color:var(--gold)">${s.tone || ''}</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:0.9rem;color:var(--gold);font-weight:600;min-width:20px">${i+1}</span>
+        <span style="flex:1;font-size:0.92rem">${s.title}</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:0.8rem;color:var(--gold)">${s.tone || ''}</span>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="sl-btn" onclick="slMove(${i},-1)" ${i === 0 ? 'disabled' : ''} aria-label="Subir" title="Subir">▲</button>
+        <button class="sl-btn" onclick="slMove(${i},1)" ${i === last ? 'disabled' : ''} aria-label="Bajar" title="Bajar">▼</button>
+        <button class="sl-btn gold" onclick="slStartReplace(${i})" aria-label="Reemplazar" title="Reemplazar">↻</button>
+        <button class="sl-btn danger" onclick="slRemove(${i})" aria-label="Quitar" title="Quitar">✕</button>
       </div>
       ${nota
-        ? `<div style="margin-top:6px;display:flex;align-items:center;gap:6px;background:rgba(201,168,76,0.08);border-radius:6px;padding:5px 8px">
-            <span style="font-size:0.78rem;color:var(--text-dim);font-style:italic;flex:1">${nota}</span>
-            <button onclick="slEditNote('${id}')" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:0.7rem;padding:0">✏</button>
+        ? `<div onclick="slEditNote('${id}')" style="margin-top:10px;display:flex;align-items:center;gap:6px;background:rgba(201,168,76,0.08);border-radius:8px;padding:10px;min-height:44px;cursor:pointer">
+            <span style="font-size:0.82rem;color:var(--text-dim);font-style:italic;flex:1">${nota}</span>
+            <span style="color:var(--text-dim);font-size:0.9rem">✏</span>
           </div>`
-        : `<div onclick="slEditNote('${id}')" style="margin-top:6px;display:flex;align-items:center;gap:6px;border:1px dashed var(--border);border-radius:6px;padding:5px 8px;cursor:pointer">
-            <span style="font-size:0.78rem;color:var(--text-dim)">+ Agregar nota...</span>
+        : `<div onclick="slEditNote('${id}')" style="margin-top:10px;display:flex;align-items:center;gap:6px;border:1px dashed var(--border);border-radius:8px;padding:10px;min-height:44px;cursor:pointer">
+            <span style="font-size:0.82rem;color:var(--text-dim)">+ Agregar nota...</span>
           </div>`
       }
     </div>`;
@@ -1505,15 +1604,71 @@ function renderSlSelected() {
 }
 
 window.slToggleSong = (id) => {
-  if (slSelectedIds.includes(id)) {
+  if (slReplaceIdx !== null) {
+    // Modo reemplazar: la canción elegida ocupa la misma posición
+    if (slSelectedIds.includes(id)) { alert('Esa canción ya está en el setlist.'); return; }
+    const oldId = slSelectedIds[slReplaceIdx];
+    slSelectedIds[slReplaceIdx] = id;
+    delete slSongNotes[oldId];
+    slReplaceIdx = null;
+  } else if (slInsertAt !== null) {
+    // Modo insertar: la canción entra en la posición elegida
+    if (slSelectedIds.includes(id)) { alert('Esa canción ya está en el setlist.'); return; }
+    slSelectedIds.splice(slInsertAt, 0, id);
+    slInsertAt = null;
+  } else if (slSelectedIds.includes(id)) {
     slSelectedIds = slSelectedIds.filter(x => x !== id);
     delete slSongNotes[id];
   } else {
     slSelectedIds.push(id);
   }
+  renderSlMode();
   renderSlCatalog();
   renderSlSelected();
-  if (!currentSlId) saveDraft();
+  slPersist();
+};
+
+window.slMove = (i, dir) => {
+  const j = i + dir;
+  if (j < 0 || j >= slSelectedIds.length) return;
+  const tmp = slSelectedIds[i];
+  slSelectedIds[i] = slSelectedIds[j];
+  slSelectedIds[j] = tmp;
+  slReplaceIdx = null;
+  slInsertAt = null;
+  renderSlMode();
+  renderSlSelected();
+  slPersist();
+};
+
+window.slRemove = (i) => {
+  const id = slSelectedIds[i];
+  if (id === undefined) return;
+  if (slSongNotes[id] && !confirm('Esta canción tiene una nota. ¿Quitarla igual?')) return;
+  slSelectedIds.splice(i, 1);
+  delete slSongNotes[id];
+  slReplaceIdx = null;
+  slInsertAt = null;
+  renderSlMode();
+  renderSlCatalog();
+  renderSlSelected();
+  slPersist();
+};
+
+window.slStartReplace = (i) => {
+  slReplaceIdx = i;
+  slInsertAt = null;
+  renderSlMode();
+  renderSlSelected();
+  slScrollToCatalog();
+};
+
+window.slStartInsert = (i) => {
+  slInsertAt = i;
+  slReplaceIdx = null;
+  renderSlMode();
+  renderSlSelected();
+  slScrollToCatalog();
 };
 
 window.slEditNote = (id) => {
@@ -1524,15 +1679,25 @@ window.slEditNote = (id) => {
   if (nota.trim()) slSongNotes[id] = nota.trim();
   else delete slSongNotes[id];
   renderSlSelected();
+  slPersist();
 };
 
 $('slSearch').addEventListener('input', renderSlCatalog);
 
+// El borrador también guarda fecha, tipo y notas generales
+['slFecha', 'slTipo', 'slNotas'].forEach(id => {
+  $(id).addEventListener('input', slPersist);
+  $(id).addEventListener('change', slPersist);
+});
+
 $('btnNuevoSetlist').addEventListener('click', () => {
+  slReplaceIdx = null;
+  slInsertAt = null;
   // Check for existing draft
   const draft = JSON.parse(localStorage.getItem('sl_draft') || 'null');
-  if (draft && draft.songs && draft.songs.length > 0) {
-    if (confirm('Tenés un setlist sin terminar. ¿Continuás con ese?')) {
+  const hasDraft = draft && ((draft.songs && draft.songs.length > 0) || (draft.notas && draft.notas.trim()));
+  if (hasDraft) {
+    if (confirm('Tenés un setlist sin terminar. ¿Continuás con ese?\n\nAceptar = continuar · Cancelar = empezar de cero')) {
       currentSlId = null;
       slSelectedIds = draft.songs || [];
       slSongNotes = draft.songNotes || {};
@@ -1554,10 +1719,13 @@ $('btnNuevoSetlist').addEventListener('click', () => {
     slSongNotes = {};
     $('slFecha').value = todayISO();
     $('slNotas').value = '';
+    $('slTipo').value = 'servicio';
   }
+  $('slModalTitle').textContent = 'Nuevo Setlist';
   $('slSearch').value = '';
   $('slCount').textContent = '';
   $('shareSetlistModalBtn').style.display = 'none';
+  renderSlMode();
   renderSlCatalog();
   renderSlSelected();
   openModal('modalSetlist');
@@ -1574,7 +1742,11 @@ function saveDraft() {
 }
 
 $('cancelSetlistBtn').addEventListener('click', () => {
+  // Cerrar no pierde nada: si es un setlist nuevo queda como borrador
+  slPersist();
   currentSlId = null;
+  slReplaceIdx = null;
+  slInsertAt = null;
   closeModal('modalSetlist');
 });
 
@@ -1672,6 +1844,8 @@ window.editSetlist = (id) => {
   const sl = setlists.find(x => x.id === id);
   if (!sl) return;
   currentSlId = id;
+  slReplaceIdx = null;
+  slInsertAt = null;
   slSelectedIds = [...sl.songs];
   slSongNotes = {...(sl.songNotes || {})};
   $('slFecha').value = sl.fecha;
@@ -1680,6 +1854,7 @@ window.editSetlist = (id) => {
   $('slSearch').value = '';
   $('slModalTitle').textContent = 'Editar Setlist';
   $('shareSetlistModalBtn').style.display = '';
+  renderSlMode();
   renderSlCatalog();
   renderSlSelected();
   openModal('modalSetlist');
@@ -1758,7 +1933,11 @@ function openModal(id) { $(id).classList.add('open'); }
 function closeModal(id) { $(id).classList.remove('open'); }
 
 document.querySelectorAll('.modal-overlay').forEach(m => {
-  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
+  m.addEventListener('click', e => {
+    // El setlist en armado NO se cierra al tocar afuera (para no perder trabajo por accidente)
+    if (m.id === 'modalSetlist') return;
+    if (e.target === m) m.classList.remove('open');
+  });
 });
 
 // ══ INIT — Firebase carga los datos y llama renderSongs/renderSetlists
